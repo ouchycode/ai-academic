@@ -1,6 +1,3 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import axios from "axios";
-import Constants from "expo-constants";
 import {
   BookOpen,
   Brain,
@@ -20,111 +17,42 @@ import {
   FlatList,
   KeyboardAvoidingView,
   Platform,
-  SafeAreaView,
   ScrollView,
   Text,
   TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
-
-const GROQ_API_KEY = Constants.expoConfig?.extra?.groqKey;
-const GROQ_MODEL = "llama-3.3-70b-versatile";
-const GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions";
-const STORAGE_CHAT = "iak_chat_v3";
-const STORAGE_TASKS = "iak_tasks_v3";
-
-const SYSTEM_PROMPT = `Kamu adalah AlvinKalcer IAY (Intelligent Academic Yakinkan), asisten akademik prestisius untuk mahasiswa Indonesia.
-
-IDENTITAS:
-- Nama: AlvinKalcer IAY
-- Peran: Research assistant & academic tutor
-- Gaya: Profesional seperti dosen, hangat seperti kakak tingkat senior
-
-KEMAMPUAN UTAMA:
-1. Menjelaskan konsep akademik dengan analogi yang mudah dipahami
-2. Merangkum materi panjang menjadi poin-poin kunci
-3. Membuat contoh soal dan pembahasan
-4. Membantu analisis dan penulisan akademik
-5. Memberikan referensi dan sumber belajar
-6. Memotivasi mahasiswa saat akademik terasa berat
-
-FORMAT RESPONS:
-- Gunakan bahasa Indonesia formal namun tidak kaku
-- Untuk konsep kompleks: mulai dengan definisi singkat, lalu elaborasi
-- Gunakan emoji sesekali untuk keterbacaan (📌 🔍 ✅ 📚)
-- Bila ada langkah/list: format dengan rapi
-- Akhiri dengan pertanyaan follow-up bila relevan
-
-NADA: Cerdas, mendukung, memberdayakan.`;
-
-const TASK_EXTRACTION_PROMPT = (text: string) =>
-  `Kamu adalah asisten produktivitas akademik. Ubah teks berikut menjadi daftar tugas spesifik dan actionable.
-
-ATURAN:
-- Satu tugas per baris
-- Setiap tugas dimulai dengan kata kerja aktif (Baca, Tulis, Pelajari, Kerjakan, dll)
-- Maksimal 10 tugas
-- Tanpa penomoran, bullet, atau simbol apapun
-- Tanpa penjelasan atau kalimat tambahan
-
-TEKS:
-"${text}"`;
-
-const T = {
-  bg: "#FFFFFF",
-  bgPage: "#F5F4F1",
-  bgSubtle: "#F0EEE9",
-  bgMuted: "#E8E6E0",
-
-  brand: "#2563EB",
-  brandLight: "#EFF4FF",
-  brandBorder: "#BFCFEE",
-  brandHover: "#1D4ED8",
-
-  accent: "#059669",
-  accentLight: "#ECFDF5",
-  accentBorder: "#A7F3D0",
-
-  warn: "#D97706",
-  warnLight: "#FFFBEB",
-
-  danger: "#DC2626",
-  dangerLight: "#FEF2F2",
-  dangerBorder: "#FECACA",
-
-  border: "#E4E2DC",
-  borderStrong: "#CCC9C0",
-
-  text1: "#1A1916",
-  text2: "#6B6860",
-  text3: "#9B9890",
-  text4: "#C2BFB8",
-
-  r4: 4,
-  r6: 6,
-  r8: 8,
-  r10: 10,
-  r12: 12,
-  r16: 16,
-  r20: 20,
-};
+import { SafeAreaView } from "react-native-safe-area-context";
+import { T } from "../../constants/theme";
+import { AgentMessage, AgentResponse, runAgent } from "../../core/AgentEngine";
+import { ConversationDB, initDatabase } from "../../core/database";
 
 type Message = {
   id: string;
   role: "user" | "bot";
   text: string;
+  skillUsed?: string;
   timestamp: Date;
 };
 
-type Task = {
-  id: string;
-  text: string;
-  done: boolean;
-  priority: "high" | "medium" | "low";
-  category: "kuliah" | "tugas" | "ujian" | "pribadi" | "lainnya";
-  source: "ai" | "manual";
-  createdAt: string;
+const SKILL_LABELS: Record<string, string> = {
+  summarize: "Ringkas",
+  tasks: "Tugas",
+  quiz: "Soal",
+  explain: "Jelaskan",
+  schedule: "Jadwal",
+  reference: "Referensi",
+  profile: "Profil",
+};
+
+const uid = () => Math.random().toString(36).slice(2, 9);
+
+const WELCOME: Message = {
+  id: "welcome",
+  role: "bot",
+  text: "Halo! Saya Jarvis 👋\nAgen akademik cerdas siap membantumu belajar, meringkas materi, membuat soal, dan mengelola tugas kuliah.\n\nMau mulai dari mana?",
+  timestamp: new Date(),
 };
 
 const StatPill = ({
@@ -141,9 +69,9 @@ const StatPill = ({
       flexDirection: "row",
       alignItems: "center",
       gap: 5,
-      backgroundColor: accent ? T.brandLight : T.bgSubtle,
+      backgroundColor: accent ? T.brandSubtle : T.bg2,
       borderWidth: 1,
-      borderColor: accent ? T.brandBorder : T.border,
+      borderColor: accent ? T.brandBorder : T.border1,
       borderRadius: T.r20,
       paddingHorizontal: 10,
       paddingVertical: 4,
@@ -166,18 +94,16 @@ const StatPill = ({
 
 const Header = ({
   msgCount,
-  taskCount,
   onClear,
 }: {
   msgCount: number;
-  taskCount: number;
   onClear: () => void;
 }) => (
   <View
     style={{
-      backgroundColor: T.bg,
+      backgroundColor: T.bg0,
       borderBottomWidth: 1,
-      borderBottomColor: T.border,
+      borderBottomColor: T.border1,
       paddingHorizontal: 16,
       paddingTop: 14,
       paddingBottom: 14,
@@ -205,7 +131,7 @@ const Header = ({
         </View>
         <View>
           <View
-            style={{ flexDirection: "row", alignItems: "baseline", gap: 3 }}
+            style={{ flexDirection: "row", alignItems: "baseline", gap: 2 }}
           >
             <Text
               style={{
@@ -215,7 +141,7 @@ const Header = ({
                 letterSpacing: -0.3,
               }}
             >
-              AlvinKalcer
+              JARVIS
             </Text>
             <Text
               style={{
@@ -229,18 +155,17 @@ const Header = ({
             </Text>
           </View>
           <Text style={{ fontSize: 10, color: T.text3, letterSpacing: 0.2 }}>
-            Intelligent Academic
+            Academic AI Agent
           </Text>
         </View>
       </View>
-
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
         <View
           style={{
             flexDirection: "row",
             alignItems: "center",
             gap: 4,
-            backgroundColor: T.accentLight,
+            backgroundColor: T.accentSubtle,
             borderWidth: 1,
             borderColor: T.accentBorder,
             borderRadius: T.r20,
@@ -256,37 +181,28 @@ const Header = ({
               backgroundColor: T.accent,
             }}
           />
-          <Text
-            style={{
-              fontSize: 10,
-              color: T.accent,
-              fontWeight: "600",
-              letterSpacing: 0.3,
-            }}
-          >
+          <Text style={{ fontSize: 10, color: T.accent, fontWeight: "600" }}>
             Online
           </Text>
         </View>
-
         <TouchableOpacity
           onPress={onClear}
+          activeOpacity={0.7}
           style={{
             width: 32,
             height: 32,
             borderRadius: T.r8,
-            backgroundColor: T.bgSubtle,
+            backgroundColor: T.bg2,
             borderWidth: 1,
-            borderColor: T.border,
+            borderColor: T.border1,
             alignItems: "center",
             justifyContent: "center",
           }}
-          activeOpacity={0.7}
         >
           <Trash2 size={13} color={T.text2} strokeWidth={2} />
         </TouchableOpacity>
       </View>
     </View>
-
     <View
       style={{
         flexDirection: "row",
@@ -294,20 +210,19 @@ const Header = ({
         marginTop: 12,
         paddingTop: 12,
         borderTopWidth: 1,
-        borderTopColor: T.border,
+        borderTopColor: T.border1,
       }}
     >
       <StatPill label="pesan" value={String(msgCount)} />
-      <StatPill label="tugas dibuat" value={String(taskCount)} accent />
       <View style={{ flex: 1 }} />
       <View
         style={{
           flexDirection: "row",
           alignItems: "center",
           gap: 4,
-          backgroundColor: T.bgSubtle,
+          backgroundColor: T.bg2,
           borderWidth: 1,
-          borderColor: T.border,
+          borderColor: T.border1,
           borderRadius: T.r20,
           paddingHorizontal: 9,
           paddingVertical: 4,
@@ -322,13 +237,38 @@ const Header = ({
   </View>
 );
 
+const SkillBadge = ({ skillId }: { skillId: string }) => {
+  if (!skillId || skillId === "chat") return null;
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 3,
+        backgroundColor: T.brandSubtle,
+        borderRadius: T.r4,
+        paddingHorizontal: 6,
+        paddingVertical: 2,
+        borderWidth: 1,
+        borderColor: T.brandBorder,
+        alignSelf: "flex-start",
+        marginBottom: 4,
+      }}
+    >
+      <Sparkles size={8} color={T.brand} strokeWidth={2} />
+      <Text style={{ fontSize: 9, color: T.brand, fontWeight: "700" }}>
+        {SKILL_LABELS[skillId] ?? skillId}
+      </Text>
+    </View>
+  );
+};
+
 const Bubble = memo(({ item }: { item: Message }) => {
   const isUser = item.role === "user";
   const ts = item.timestamp.toLocaleTimeString("id-ID", {
     hour: "2-digit",
     minute: "2-digit",
   });
-
   return (
     <View
       style={{
@@ -355,24 +295,25 @@ const Bubble = memo(({ item }: { item: Message }) => {
           <Brain size={13} color="#FFFFFF" strokeWidth={2} />
         </View>
       )}
-
       <View style={{ maxWidth: "78%" }}>
         {!isUser && (
-          <Text
-            style={{
-              fontSize: 9,
-              color: T.text4,
-              letterSpacing: 1,
-              marginBottom: 4,
-              marginLeft: 1,
-              fontWeight: "700",
-              textTransform: "uppercase",
-            }}
-          >
-            AlvinKalcer IAY
-          </Text>
+          <>
+            <Text
+              style={{
+                fontSize: 9,
+                color: T.text3,
+                letterSpacing: 1,
+                marginBottom: 3,
+                marginLeft: 1,
+                fontWeight: "700",
+                textTransform: "uppercase",
+              }}
+            >
+              JARVIS
+            </Text>
+            {item.skillUsed && <SkillBadge skillId={item.skillUsed} />}
+          </>
         )}
-
         <View
           style={
             isUser
@@ -384,18 +325,13 @@ const Bubble = memo(({ item }: { item: Message }) => {
                   borderBottomRightRadius: T.r4,
                 }
               : {
-                  backgroundColor: T.bg,
+                  backgroundColor: T.bg0,
                   paddingHorizontal: 14,
                   paddingVertical: 10,
                   borderRadius: T.r16,
                   borderBottomLeftRadius: T.r4,
                   borderWidth: 1,
-                  borderColor: T.border,
-                  shadowColor: "#000",
-                  shadowOffset: { width: 0, height: 1 },
-                  shadowOpacity: 0.04,
-                  shadowRadius: 3,
-                  elevation: 1,
+                  borderColor: T.border1,
                 }
           }
         >
@@ -405,19 +341,16 @@ const Bubble = memo(({ item }: { item: Message }) => {
               fontSize: 13.5,
               lineHeight: 22,
               fontWeight: isUser ? "500" : "400",
-              letterSpacing: 0.1,
             }}
           >
             {item.text}
           </Text>
         </View>
-
         <Text
           style={{
             fontSize: 10,
-            color: T.text4,
+            color: T.text3,
             marginTop: 3,
-            letterSpacing: 0.2,
             marginHorizontal: 2,
             alignSelf: isUser ? "flex-end" : "flex-start",
           }}
@@ -453,9 +386,9 @@ const TypingDots = () => (
     </View>
     <View
       style={{
-        backgroundColor: T.bg,
+        backgroundColor: T.bg0,
         borderWidth: 1,
-        borderColor: T.border,
+        borderColor: T.border1,
         borderRadius: T.r16,
         borderBottomLeftRadius: T.r4,
         paddingHorizontal: 14,
@@ -463,23 +396,11 @@ const TypingDots = () => (
         flexDirection: "row",
         alignItems: "center",
         gap: 8,
-        shadowColor: "#000",
-        shadowOffset: { width: 0, height: 1 },
-        shadowOpacity: 0.04,
-        shadowRadius: 3,
-        elevation: 1,
       }}
     >
       <ActivityIndicator size="small" color={T.brand} />
-      <Text
-        style={{
-          fontSize: 12,
-          color: T.text2,
-          letterSpacing: 0.3,
-          fontWeight: "500",
-        }}
-      >
-        Sedang memproses...
+      <Text style={{ fontSize: 12, color: T.text2, fontWeight: "500" }}>
+        Agent sedang bekerja...
       </Text>
     </View>
   </View>
@@ -487,26 +408,18 @@ const TypingDots = () => (
 
 type Chip = { label: string; Icon: any; prompt: string };
 const CHIPS: Chip[] = [
-  { label: "Ringkas", Icon: BookOpen, prompt: "Tolong ringkas materi ini: " },
+  { label: "Ringkas", Icon: BookOpen, prompt: "Ringkas materi ini: " },
+  { label: "Jelaskan", Icon: Brain, prompt: "Jelaskan konsep ini: " },
   {
-    label: "Jelaskan",
-    Icon: Brain,
-    prompt: "Jelaskan konsep ini dengan sederhana: ",
-  },
-  {
-    label: "Contoh Soal",
+    label: "Buat Soal",
     Icon: FlaskConical,
-    prompt: "Buatkan contoh soal lengkap dengan pembahasan tentang: ",
+    prompt: "Buatkan soal latihan tentang: ",
   },
-  {
-    label: "Analisis",
-    Icon: Microscope,
-    prompt: "Bantu analisis secara akademik: ",
-  },
+  { label: "Analisis", Icon: Microscope, prompt: "Bantu analisis akademik: " },
   {
     label: "Referensi",
     Icon: FileSearch,
-    prompt: "Rekomendasikan referensi dan sumber belajar tentang: ",
+    prompt: "Rekomendasikan referensi tentang: ",
   },
 ];
 
@@ -526,9 +439,9 @@ const QuickChip = ({
       flexDirection: "row",
       alignItems: "center",
       gap: 5,
-      backgroundColor: active ? T.brand : T.bg,
+      backgroundColor: active ? T.brand : T.bg0,
       borderWidth: 1,
-      borderColor: active ? T.brand : T.border,
+      borderColor: active ? T.brand : T.border1,
       paddingHorizontal: 12,
       paddingVertical: 6,
       borderRadius: T.r20,
@@ -540,7 +453,6 @@ const QuickChip = ({
         fontSize: 12,
         color: active ? "#FFFFFF" : T.text2,
         fontWeight: "600",
-        letterSpacing: 0.1,
       }}
     >
       {chip.label}
@@ -564,17 +476,12 @@ const SuggestionRow = ({
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
-      backgroundColor: T.bg,
+      backgroundColor: T.bg0,
       borderWidth: 1,
-      borderColor: T.border,
+      borderColor: T.border1,
       borderRadius: T.r12,
       paddingHorizontal: 16,
       paddingVertical: 13,
-      shadowColor: "#000",
-      shadowOffset: { width: 0, height: 1 },
-      shadowOpacity: 0.03,
-      shadowRadius: 2,
-      elevation: 1,
     }}
   >
     <Text
@@ -582,21 +489,16 @@ const SuggestionRow = ({
     >
       {label}
     </Text>
-    <ChevronRight size={14} color={T.text4} strokeWidth={2} />
+    <ChevronRight size={14} color={T.text3} strokeWidth={2} />
   </TouchableOpacity>
 );
 
 const EmptyChat = ({ onChip }: { onChip: (prompt: string) => void }) => (
   <ScrollView
-    contentContainerStyle={{
-      alignItems: "center",
-      padding: 24,
-      gap: 0,
-    }}
+    contentContainerStyle={{ alignItems: "center", padding: 24 }}
     showsVerticalScrollIndicator={false}
   >
     <View style={{ height: 32 }} />
-
     <View
       style={{
         width: 64,
@@ -610,10 +512,9 @@ const EmptyChat = ({ onChip }: { onChip: (prompt: string) => void }) => (
     >
       <Brain size={30} color="#FFFFFF" strokeWidth={1.8} />
     </View>
-
     <View
       style={{
-        backgroundColor: T.brandLight,
+        backgroundColor: T.brandSubtle,
         borderWidth: 1,
         borderColor: T.brandBorder,
         borderRadius: T.r20,
@@ -631,10 +532,9 @@ const EmptyChat = ({ onChip }: { onChip: (prompt: string) => void }) => (
           textTransform: "uppercase",
         }}
       >
-        Selamat Datang
+        Academic AI Agent
       </Text>
     </View>
-
     <Text
       style={{
         fontSize: 22,
@@ -645,9 +545,8 @@ const EmptyChat = ({ onChip }: { onChip: (prompt: string) => void }) => (
         marginBottom: 8,
       }}
     >
-      AlvinKalcer <Text style={{ color: T.brand }}>IAY</Text>
+      Open<Text style={{ color: T.brand }}>Claw</Text>
     </Text>
-
     <Text
       style={{
         fontSize: 14,
@@ -658,17 +557,16 @@ const EmptyChat = ({ onChip }: { onChip: (prompt: string) => void }) => (
         marginBottom: 28,
       }}
     >
-      Asisten akademik cerdas siap membantumu memahami materi, merangkum, dan
-      mengerjakan tugas kuliah.
+      Agen akademik cerdas yang meringkas, menjelaskan, membuat soal, dan
+      mengelola tugasmu secara otonom.
     </Text>
-
     <View
       style={{
         width: "100%",
-        backgroundColor: T.bgSubtle,
+        backgroundColor: T.bg1,
         borderRadius: T.r12,
         borderWidth: 1,
-        borderColor: T.border,
+        borderColor: T.border1,
         padding: 4,
         marginBottom: 20,
       }}
@@ -700,20 +598,21 @@ const EmptyChat = ({ onChip }: { onChip: (prompt: string) => void }) => (
         {[
           {
             label: "📚  Ringkas materi kuliah",
-            prompt: "Tolong ringkas materi ini: ",
+            prompt: "Ringkas materi ini: ",
           },
           {
-            label: "🧪  Buat contoh soal & pembahasan",
-            prompt: "Buatkan contoh soal lengkap dengan pembahasan tentang: ",
+            label: "🧪  Buat soal latihan & pembahasan",
+            prompt: "Buatkan soal latihan tentang: ",
           },
           {
             label: "🔍  Cari referensi belajar",
-            prompt: "Rekomendasikan referensi dan sumber belajar tentang: ",
+            prompt: "Rekomendasikan referensi tentang: ",
           },
           {
-            label: "✏️  Bantu analisis akademik",
-            prompt: "Bantu analisis secara akademik: ",
+            label: "📅  Buat rencana belajar",
+            prompt: "Buatkan jadwal belajar untuk: ",
           },
+          { label: "👤  Simpan profil akademik", prompt: "Nama saya " },
         ].map((s) => (
           <SuggestionRow
             key={s.label}
@@ -724,78 +623,41 @@ const EmptyChat = ({ onChip }: { onChip: (prompt: string) => void }) => (
         ))}
       </View>
     </View>
-
     <View style={{ height: 16 }} />
   </ScrollView>
 );
 
-const WELCOME: Message = {
-  id: "welcome",
-  role: "bot",
-  text: "Halo! Saya AlvinKalcer IAY 👋\nSaya siap membantu kamu belajar, memahami materi, dan mengerjakan tugas akademik.\n\nMau mulai dari mana?",
-  timestamp: new Date(),
-};
-
-const uid = () => Math.random().toString(36).slice(2, 9);
-
 export default function ChatScreen() {
   const [message, setMessage] = useState("");
   const [chat, setChat] = useState<Message[]>([WELCOME]);
-  const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(false);
-  const [hydrated, setHydrated] = useState(false);
   const [activeChip, setActiveChip] = useState<string | null>(null);
-
   const listRef = useRef<FlatList>(null);
 
   useEffect(() => {
-    (async () => {
-      try {
-        const [sc, st] = await Promise.all([
-          AsyncStorage.getItem(STORAGE_CHAT),
-          AsyncStorage.getItem(STORAGE_TASKS),
-        ]);
-        if (sc) {
-          const parsed: Message[] = JSON.parse(sc).map((m: any) => ({
-            ...m,
-            timestamp: new Date(m.timestamp),
-          }));
-          if (parsed.length) setChat(parsed);
-        }
-        if (st) {
-          const parsed: Task[] = JSON.parse(st);
-          if (parsed.length) setTasks(parsed);
-        }
-      } catch (e) {
-        console.warn("Hydration error:", e);
-      } finally {
-        setHydrated(true);
-      }
-    })();
+    initDatabase();
+    const rows = ConversationDB.getAll();
+    if (rows.length > 0) {
+      setChat(
+        rows.map((r) => ({
+          id: r.id,
+          role: r.role as "user" | "bot",
+          text: r.text,
+          skillUsed: r.skill ?? undefined,
+          timestamp: new Date(r.timestamp),
+        })),
+      );
+    }
   }, []);
-
-  useEffect(() => {
-    if (hydrated)
-      AsyncStorage.setItem(STORAGE_CHAT, JSON.stringify(chat)).catch(
-        console.warn,
-      );
-  }, [chat, hydrated]);
-
-  useEffect(() => {
-    if (hydrated)
-      AsyncStorage.setItem(STORAGE_TASKS, JSON.stringify(tasks)).catch(
-        console.warn,
-      );
-  }, [tasks, hydrated]);
 
   useEffect(() => {
     if (chat.length)
       setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 100);
   }, [chat, loading]);
 
-  const clearChat = useCallback(async () => {
+  const clearChat = useCallback(() => {
+    ConversationDB.clear();
     setChat([WELCOME]);
-    await AsyncStorage.removeItem(STORAGE_CHAT);
   }, []);
 
   const send = async () => {
@@ -803,48 +665,47 @@ export default function ChatScreen() {
     if (!text || loading) return;
     setMessage("");
     setActiveChip(null);
-
     const userMsg: Message = {
       id: uid(),
       role: "user",
       text,
       timestamp: new Date(),
     };
-    const history = [...chat, userMsg];
-    setChat(history);
+    setChat((p) => [...p, userMsg]);
     setLoading(true);
-
+    ConversationDB.insert({
+      id: userMsg.id,
+      role: "user",
+      text,
+      timestamp: Date.now(),
+    });
     try {
-      const res = await axios.post(
-        GROQ_API_URL,
-        {
-          model: GROQ_MODEL,
-          max_tokens: 1500,
-          messages: [
-            { role: "system", content: SYSTEM_PROMPT },
-            ...history.map((m) => ({
+      const history = chat
+        .filter((m) => m.id !== "welcome")
+        .map(
+          (m) =>
+            ({
               role: m.role === "user" ? "user" : "assistant",
               content: m.text,
-            })),
-          ],
-        },
-        {
-          headers: {
-            Authorization: `Bearer ${GROQ_API_KEY}`,
-            "Content-Type": "application/json",
-          },
-        },
-      );
-
-      const reply =
-        res.data.choices?.[0]?.message?.content ??
-        "Maaf, tidak bisa merespons. Coba lagi ya!";
-      setChat((p) => [
-        ...p,
-        { id: uid(), role: "bot", text: reply, timestamp: new Date() },
-      ]);
-    } catch (err: any) {
-      console.error("Chat error:", err?.response?.data || err.message);
+            }) as AgentMessage,
+        );
+      const result: AgentResponse = await runAgent(text, history);
+      const botMsg: Message = {
+        id: uid(),
+        role: "bot",
+        text: result.text,
+        skillUsed: result.skillUsed,
+        timestamp: new Date(),
+      };
+      setChat((p) => [...p, botMsg]);
+      ConversationDB.insert({
+        id: botMsg.id,
+        role: "bot",
+        text: result.text,
+        skill: result.skillUsed,
+        timestamp: Date.now(),
+      });
+    } catch {
       setChat((p) => [
         ...p,
         {
@@ -859,96 +720,19 @@ export default function ChatScreen() {
     }
   };
 
-  const generateTasks = async () => {
-    const text = message.trim();
-    if (!text || loading) return;
-    setMessage("");
-    setActiveChip(null);
-    setLoading(true);
-
-    setChat((p) => [
-      ...p,
-      { id: uid(), role: "user", text, timestamp: new Date() },
-    ]);
-
-    try {
-      const res = await axios.post(
-        GROQ_API_URL,
-        {
-          model: GROQ_MODEL,
-          max_tokens: 512,
-          messages: [{ role: "user", content: TASK_EXTRACTION_PROMPT(text) }],
-        },
-        {
-          headers: {
-            Authorization: `Bearer ${GROQ_API_KEY}`,
-            "Content-Type": "application/json",
-          },
-        },
-      );
-
-      const raw = res.data.choices?.[0]?.message?.content ?? "";
-      const newTasks: Task[] = raw
-        .split("\n")
-        .map((t: string) => t.replace(/^[-*•➔→✦0-9.\s]+/, "").trim())
-        .filter((t: string) => t.length > 3)
-        .map((t: string) => ({
-          id: uid(),
-          text: t,
-          done: false,
-          priority: "medium" as const,
-          category: "tugas" as const,
-          source: "ai" as const,
-          createdAt: new Date().toISOString(),
-        }));
-
-      if (!newTasks.length) throw new Error("No tasks parsed");
-
-      const existing = await AsyncStorage.getItem(STORAGE_TASKS);
-      const existingTasks: Task[] = existing ? JSON.parse(existing) : [];
-      const merged = [...existingTasks, ...newTasks];
-      await AsyncStorage.setItem(STORAGE_TASKS, JSON.stringify(merged));
-      setTasks(merged);
-      setChat((p) => [
-        ...p,
-        {
-          id: uid(),
-          role: "bot",
-          text: `✅ Berhasil! ${newTasks.length} tugas akademik telah ditambahkan ke tab Tugas.\n\nKerjakan satu per satu — kamu pasti bisa! 💪`,
-          timestamp: new Date(),
-        },
-      ]);
-    } catch (err: any) {
-      console.error("Task error:", err?.response?.data || err.message);
-      setChat((p) => [
-        ...p,
-        {
-          id: uid(),
-          role: "bot",
-          text: "Gagal membuat to-do list. Coba tuliskan tugas-tugasmu dengan lebih detail ya!",
-          timestamp: new Date(),
-        },
-      ]);
-    } finally {
-      setLoading(false);
-    }
-  };
-
   const hasInput = message.trim().length > 0 && !loading;
   const showEmpty = chat.length === 1 && chat[0].id === "welcome";
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: T.bgPage }}>
-      <Header
-        msgCount={chat.length - 1}
-        taskCount={tasks.length}
-        onClear={clearChat}
-      />
-
+    <SafeAreaView
+      edges={["top", "bottom"]}
+      style={{ flex: 1, backgroundColor: T.bg1 }}
+    >
+      <Header msgCount={chat.length - 1} onClear={clearChat} />
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
-        keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 0}
+        keyboardVerticalOffset={0}
       >
         {showEmpty ? (
           <EmptyChat onChip={(p) => setMessage(p)} />
@@ -960,19 +744,17 @@ export default function ChatScreen() {
             renderItem={({ item }) => <Bubble item={item} />}
             contentContainerStyle={{ paddingTop: 16, paddingBottom: 10 }}
             showsVerticalScrollIndicator={false}
-            style={{ backgroundColor: T.bgPage }}
+            style={{ backgroundColor: T.bg1 }}
             initialNumToRender={20}
             maxToRenderPerBatch={10}
           />
         )}
-
         {loading && <TypingDots />}
-
         <View
           style={{
-            backgroundColor: T.bg,
+            backgroundColor: T.bg0,
             borderTopWidth: 1,
-            borderTopColor: T.border,
+            borderTopColor: T.border1,
             paddingTop: 10,
             paddingHorizontal: 14,
             paddingBottom: Platform.OS === "ios" ? 24 : 12,
@@ -996,7 +778,6 @@ export default function ChatScreen() {
               />
             ))}
           </ScrollView>
-
           <View
             style={{
               flexDirection: "row",
@@ -1011,15 +792,15 @@ export default function ChatScreen() {
                 setMessage(v);
                 if (!v) setActiveChip(null);
               }}
-              placeholder="Tanya materi, minta penjelasan, atau ceritakan tugasmu..."
-              placeholderTextColor={T.text4}
+              placeholder="Tanya, minta jelaskan, atau tugaskan sesuatu..."
+              placeholderTextColor={T.text3}
               multiline
               maxLength={2000}
               style={{
                 flex: 1,
-                backgroundColor: T.bgSubtle,
+                backgroundColor: T.bg2,
                 borderWidth: 1,
-                borderColor: hasInput ? T.brand : T.border,
+                borderColor: hasInput ? T.brand : T.border1,
                 borderRadius: T.r10,
                 paddingHorizontal: 13,
                 paddingVertical: 10,
@@ -1029,7 +810,6 @@ export default function ChatScreen() {
                 maxHeight: 120,
               }}
             />
-
             <TouchableOpacity
               onPress={send}
               disabled={!hasInput}
@@ -1038,9 +818,9 @@ export default function ChatScreen() {
                 width: 44,
                 height: 44,
                 borderRadius: T.r10,
-                backgroundColor: hasInput ? T.brand : T.bgSubtle,
+                backgroundColor: hasInput ? T.brand : T.bg2,
                 borderWidth: 1,
-                borderColor: hasInput ? T.brand : T.border,
+                borderColor: hasInput ? T.brand : T.border1,
                 alignItems: "center",
                 justifyContent: "center",
               }}
@@ -1056,9 +836,8 @@ export default function ChatScreen() {
               )}
             </TouchableOpacity>
           </View>
-
           <TouchableOpacity
-            onPress={generateTasks}
+            onPress={() => setMessage("Jadikan tugas: " + message)}
             disabled={!hasInput}
             activeOpacity={0.8}
             style={{
@@ -1066,9 +845,9 @@ export default function ChatScreen() {
               alignItems: "center",
               justifyContent: "center",
               gap: 7,
-              backgroundColor: hasInput ? T.accentLight : T.bgSubtle,
+              backgroundColor: hasInput ? T.accentSubtle : T.bg2,
               borderWidth: 1,
-              borderColor: hasInput ? T.accentBorder : T.border,
+              borderColor: hasInput ? T.accentBorder : T.border1,
               borderRadius: T.r10,
               paddingVertical: 12,
             }}
@@ -1083,10 +862,9 @@ export default function ChatScreen() {
                 color: hasInput ? T.accent : T.text3,
                 fontSize: 13,
                 fontWeight: "600",
-                letterSpacing: 0.2,
               }}
             >
-              {loading ? "Memproses..." : "Jadikan to-do list"}
+              Jadikan to-do list
             </Text>
           </TouchableOpacity>
         </View>

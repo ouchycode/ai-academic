@@ -1,4 +1,3 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useFocusEffect } from "expo-router";
 import {
   AlertCircle,
@@ -23,96 +22,40 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-
-const T = {
-  bg: "#FFFFFF",
-  bgPage: "#F5F4F1",
-  bgSubtle: "#F0EEE9",
-  bgMuted: "#E8E6E0",
-
-  brand: "#2563EB",
-  brandLight: "#EFF4FF",
-  brandBorder: "#BFCFEE",
-
-  accent: "#059669",
-  accentLight: "#ECFDF5",
-  accentBorder: "#A7F3D0",
-
-  danger: "#DC2626",
-  dangerLight: "#FEF2F2",
-  dangerBorder: "#FECACA",
-
-  warn: "#D97706",
-  warnLight: "#FFFBEB",
-  warnBorder: "#FDE68A",
-
-  success: "#059669",
-
-  border: "#E4E2DC",
-  borderStrong: "#CCC9C0",
-
-  text1: "#1A1916",
-  text2: "#6B6860",
-  text3: "#9B9890",
-  text4: "#C2BFB8",
-
-  r4: 4,
-  r6: 6,
-  r8: 8,
-  r10: 10,
-  r12: 12,
-  r16: 16,
-  r20: 20,
-};
+import { TaskDB, TaskRow } from "../../core/database";
+import { T } from "../../constants/theme";
 
 export type Priority = "high" | "medium" | "low";
 export type Category = "kuliah" | "tugas" | "ujian" | "pribadi" | "lainnya";
+export type Task = TaskRow & { priority: Priority; category: Category };
+type FilterType = "all" | "active" | "done";
 
-export type Task = {
-  id: string;
-  text: string;
-  done: boolean;
-  priority: Priority;
-  category: Category;
-  deadline?: string;
-  note?: string;
-  source: "ai" | "manual";
-  createdAt: string;
-};
-
-const STORAGE_KEY = "iak_tasks_v3";
 const uid = () => Math.random().toString(36).slice(2, 9);
 
 const PRIORITY_CONFIG: Record<
   Priority,
-  {
-    label: string;
-    color: string;
-    light: string;
-    border: string;
-    dot: string;
-  }
+  { label: string; color: string; light: string; border: string; dot: string }
 > = {
   high: {
     label: "Tinggi",
     color: T.danger,
-    light: T.dangerLight,
+    light: T.dangerSubtle,
     border: T.dangerBorder,
     dot: T.danger,
   },
   medium: {
     label: "Sedang",
-    color: T.warn,
-    light: T.warnLight,
+    color: T.warning,
+    light: T.warnSubtle,
     border: T.warnBorder,
-    dot: T.warn,
+    dot: T.warning,
   },
   low: {
     label: "Rendah",
     color: T.text3,
-    light: T.bgSubtle,
-    border: T.border,
-    dot: T.text4,
+    light: T.bg2,
+    border: T.border1,
+    dot: T.text3,
   },
 };
 
@@ -123,8 +66,6 @@ const CATEGORY_LABELS: Record<Category, string> = {
   pribadi: "👤 Pribadi",
   lainnya: "📌 Lainnya",
 };
-
-type FilterType = "all" | "active" | "done";
 
 function SectionLabel({ text }: { text: string }) {
   return (
@@ -150,7 +91,7 @@ function AddModal({
 }: {
   visible: boolean;
   onClose: () => void;
-  onAdd: (task: Omit<Task, "id" | "done" | "source" | "createdAt">) => void;
+  onAdd: (task: Omit<Task, "id" | "done" | "source" | "created_at">) => void;
 }) {
   const [text, setText] = useState("");
   const [priority, setPriority] = useState<Priority>("medium");
@@ -163,7 +104,6 @@ function AddModal({
     setCategory("tugas");
     setDeadline("");
   };
-
   const submit = () => {
     if (!text.trim()) return;
     onAdd({
@@ -192,28 +132,26 @@ function AddModal({
       >
         <View
           style={{
-            backgroundColor: T.bg,
+            backgroundColor: T.bg0,
             borderTopLeftRadius: 24,
             borderTopRightRadius: 24,
             borderTopWidth: 1,
-            borderColor: T.border,
+            borderColor: T.border1,
             paddingHorizontal: 20,
             paddingTop: 8,
             paddingBottom: Platform.OS === "ios" ? 36 : 20,
           }}
         >
-          {/* Drag handle */}
           <View
             style={{
               width: 36,
               height: 4,
               borderRadius: 2,
-              backgroundColor: T.bgMuted,
+              backgroundColor: T.bg3,
               alignSelf: "center",
               marginBottom: 18,
             }}
           />
-
           <View
             style={{
               flexDirection: "row",
@@ -238,9 +176,9 @@ function AddModal({
                 width: 28,
                 height: 28,
                 borderRadius: T.r8,
-                backgroundColor: T.bgSubtle,
+                backgroundColor: T.bg2,
                 borderWidth: 1,
-                borderColor: T.border,
+                borderColor: T.border1,
                 alignItems: "center",
                 justifyContent: "center",
               }}
@@ -254,13 +192,13 @@ function AddModal({
             value={text}
             onChangeText={setText}
             placeholder="Contoh: Kerjakan soal latihan statistika hal 45–60"
-            placeholderTextColor={T.text4}
+            placeholderTextColor={T.text3}
             multiline
             maxLength={200}
             style={{
-              backgroundColor: T.bgSubtle,
+              backgroundColor: T.bg1,
               borderWidth: 1,
-              borderColor: text.trim() ? T.brand : T.border,
+              borderColor: text.trim() ? T.brand : T.border1,
               borderRadius: T.r10,
               padding: 12,
               fontSize: 14,
@@ -285,9 +223,9 @@ function AddModal({
                     flex: 1,
                     paddingVertical: 10,
                     borderRadius: T.r8,
-                    backgroundColor: active ? cfg.light : T.bgSubtle,
+                    backgroundColor: active ? cfg.light : T.bg1,
                     borderWidth: 1,
-                    borderColor: active ? cfg.border : T.border,
+                    borderColor: active ? cfg.border : T.border1,
                     alignItems: "center",
                     flexDirection: "row",
                     justifyContent: "center",
@@ -299,7 +237,7 @@ function AddModal({
                       width: 6,
                       height: 6,
                       borderRadius: 3,
-                      backgroundColor: active ? cfg.dot : T.text4,
+                      backgroundColor: active ? cfg.dot : T.text3,
                     }}
                   />
                   <Text
@@ -335,9 +273,9 @@ function AddModal({
                       paddingHorizontal: 12,
                       paddingVertical: 7,
                       borderRadius: T.r20,
-                      backgroundColor: active ? T.brandLight : T.bgSubtle,
+                      backgroundColor: active ? T.brandSubtle : T.bg1,
                       borderWidth: 1,
-                      borderColor: active ? T.brandBorder : T.border,
+                      borderColor: active ? T.brandBorder : T.border1,
                     }}
                   >
                     <Text
@@ -360,12 +298,12 @@ function AddModal({
             value={deadline}
             onChangeText={setDeadline}
             placeholder="25/12/2025"
-            placeholderTextColor={T.text4}
+            placeholderTextColor={T.text3}
             keyboardType="numeric"
             style={{
-              backgroundColor: T.bgSubtle,
+              backgroundColor: T.bg1,
               borderWidth: 1,
-              borderColor: T.border,
+              borderColor: T.border1,
               borderRadius: T.r10,
               padding: 12,
               fontSize: 14,
@@ -379,13 +317,12 @@ function AddModal({
             disabled={!text.trim()}
             activeOpacity={0.85}
             style={{
-              backgroundColor: text.trim() ? T.brand : T.bgSubtle,
+              backgroundColor: text.trim() ? T.brand : T.bg2,
               borderRadius: T.r12,
               paddingVertical: 14,
               alignItems: "center",
-              justifyContent: "center",
               borderWidth: 1,
-              borderColor: text.trim() ? T.brand : T.border,
+              borderColor: text.trim() ? T.brand : T.border1,
             }}
           >
             <Text
@@ -393,7 +330,6 @@ function AddModal({
                 fontSize: 14,
                 fontWeight: "700",
                 color: text.trim() ? "#FFFFFF" : T.text3,
-                letterSpacing: 0.2,
               }}
             >
               Tambah Tugas
@@ -414,30 +350,23 @@ function TaskCard({
   onToggle: () => void;
   onDelete: () => void;
 }) {
-  const pCfg = PRIORITY_CONFIG[task.priority] ?? PRIORITY_CONFIG["medium"];
-
+  const pCfg = PRIORITY_CONFIG[task.priority] ?? PRIORITY_CONFIG.medium;
   const isOverdue = (() => {
     if (!task.deadline || task.done) return false;
     const parts = task.deadline.split("/");
     if (parts.length !== 3) return false;
-    const d = new Date(`${parts[2]}-${parts[1]}-${parts[0]}`);
-    return d < new Date();
+    return new Date(`${parts[2]}-${parts[1]}-${parts[0]}`) < new Date();
   })();
 
   return (
     <View
       style={{
-        backgroundColor: T.bg,
+        backgroundColor: T.bg0,
         borderRadius: T.r12,
         marginBottom: 8,
         borderWidth: 1,
-        borderColor: task.done ? T.border : T.border,
+        borderColor: T.border1,
         opacity: task.done ? 0.65 : 1,
-        shadowColor: "#000",
-        shadowOffset: { width: 0, height: 1 },
-        shadowOpacity: 0.04,
-        shadowRadius: 3,
-        elevation: 1,
         overflow: "hidden",
       }}
     >
@@ -448,10 +377,9 @@ function TaskCard({
           top: 0,
           bottom: 0,
           width: 3,
-          backgroundColor: task.done ? T.bgMuted : pCfg.dot,
+          backgroundColor: task.done ? T.bg3 : pCfg.dot,
         }}
       />
-
       <View
         style={{
           flexDirection: "row",
@@ -468,7 +396,7 @@ function TaskCard({
               height: 22,
               borderRadius: 6,
               borderWidth: 1.5,
-              borderColor: task.done ? T.brand : T.borderStrong,
+              borderColor: task.done ? T.brand : T.border2,
               backgroundColor: task.done ? T.brand : "transparent",
               alignItems: "center",
               justifyContent: "center",
@@ -477,7 +405,6 @@ function TaskCard({
             {task.done && <Check size={12} color="#FFFFFF" strokeWidth={3} />}
           </View>
         </TouchableOpacity>
-
         <View style={{ flex: 1 }}>
           <Text
             style={{
@@ -485,13 +412,11 @@ function TaskCard({
               fontWeight: "500",
               color: task.done ? T.text3 : T.text1,
               lineHeight: 21,
-              letterSpacing: 0.1,
               textDecorationLine: task.done ? "line-through" : "none",
             }}
           >
             {task.text}
           </Text>
-
           <View
             style={{
               flexDirection: "row",
@@ -502,19 +427,18 @@ function TaskCard({
           >
             <View
               style={{
-                backgroundColor: T.bgSubtle,
+                backgroundColor: T.bg1,
                 borderRadius: T.r4,
                 paddingHorizontal: 7,
                 paddingVertical: 3,
                 borderWidth: 1,
-                borderColor: T.border,
+                borderColor: T.border1,
               }}
             >
               <Text style={{ fontSize: 10, color: T.text2, fontWeight: "500" }}>
                 {CATEGORY_LABELS[task.category]}
               </Text>
             </View>
-
             <View
               style={{
                 backgroundColor: pCfg.light,
@@ -542,19 +466,18 @@ function TaskCard({
                 {pCfg.label}
               </Text>
             </View>
-
             {task.deadline && (
               <View
                 style={{
                   flexDirection: "row",
                   alignItems: "center",
                   gap: 3,
-                  backgroundColor: isOverdue ? T.dangerLight : T.bgSubtle,
+                  backgroundColor: isOverdue ? T.dangerSubtle : T.bg1,
                   borderRadius: T.r4,
                   paddingHorizontal: 7,
                   paddingVertical: 3,
                   borderWidth: 1,
-                  borderColor: isOverdue ? T.dangerBorder : T.border,
+                  borderColor: isOverdue ? T.dangerBorder : T.border1,
                 }}
               >
                 {isOverdue ? (
@@ -574,11 +497,10 @@ function TaskCard({
                 </Text>
               </View>
             )}
-
             {task.source === "ai" && (
               <View
                 style={{
-                  backgroundColor: T.brandLight,
+                  backgroundColor: T.brandSubtle,
                   borderRadius: T.r4,
                   paddingHorizontal: 7,
                   paddingVertical: 3,
@@ -591,12 +513,7 @@ function TaskCard({
               >
                 <Sparkles size={8} color={T.brand} strokeWidth={2} />
                 <Text
-                  style={{
-                    fontSize: 9,
-                    color: T.brand,
-                    fontWeight: "700",
-                    letterSpacing: 0.3,
-                  }}
+                  style={{ fontSize: 9, color: T.brand, fontWeight: "700" }}
                 >
                   AI
                 </Text>
@@ -604,7 +521,6 @@ function TaskCard({
             )}
           </View>
         </View>
-
         <TouchableOpacity
           onPress={onDelete}
           activeOpacity={0.7}
@@ -612,9 +528,9 @@ function TaskCard({
             width: 28,
             height: 28,
             borderRadius: T.r6,
-            backgroundColor: T.bgSubtle,
+            backgroundColor: T.bg1,
             borderWidth: 1,
-            borderColor: T.border,
+            borderColor: T.border1,
             alignItems: "center",
             justifyContent: "center",
           }}
@@ -631,21 +547,15 @@ function StatsRow({ tasks }: { tasks: Task[] }) {
   const done = tasks.filter((t) => t.done).length;
   const high = tasks.filter((t) => t.priority === "high" && !t.done).length;
   const pct = total > 0 ? (done / total) * 100 : 0;
-
   return (
     <View
       style={{
-        backgroundColor: T.bg,
+        backgroundColor: T.bg0,
         borderRadius: T.r12,
         borderWidth: 1,
-        borderColor: T.border,
+        borderColor: T.border1,
         padding: 14,
         marginBottom: 14,
-        shadowColor: "#000",
-        shadowOffset: { width: 0, height: 1 },
-        shadowOpacity: 0.03,
-        shadowRadius: 2,
-        elevation: 1,
       }}
     >
       <View
@@ -665,7 +575,7 @@ function StatsRow({ tasks }: { tasks: Task[] }) {
       <View
         style={{
           height: 6,
-          backgroundColor: T.bgSubtle,
+          backgroundColor: T.bg2,
           borderRadius: 4,
           overflow: "hidden",
           marginBottom: 14,
@@ -680,28 +590,27 @@ function StatsRow({ tasks }: { tasks: Task[] }) {
           }}
         />
       </View>
-
       <View style={{ flexDirection: "row", gap: 8 }}>
         {[
           {
             label: "Total",
             value: total,
             color: T.text1,
-            bg: T.bgSubtle,
-            border: T.border,
+            bg: T.bg1,
+            border: T.border1,
           },
           {
             label: "Selesai",
             value: done,
             color: T.success,
-            bg: T.accentLight,
-            border: T.accentBorder,
+            bg: "#40916C15",
+            border: "#40916C30",
           },
           {
             label: "Prioritas Tinggi",
             value: high,
             color: T.danger,
-            bg: T.dangerLight,
+            bg: T.dangerSubtle,
             border: T.dangerBorder,
           },
         ].map((s) => (
@@ -754,56 +663,37 @@ export default function TasksScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      AsyncStorage.getItem(STORAGE_KEY)
-        .then((s) => {
-          if (s) setTasks(JSON.parse(s));
-          else setTasks([]);
-        })
-        .catch(console.warn);
+      const rows = TaskDB.getAll();
+      setTasks(rows.map((r) => ({ ...r, done: Boolean(r.done) })) as Task[]);
     }, []),
   );
 
   const addTask = (
-    data: Omit<Task, "id" | "done" | "source" | "createdAt">,
+    data: Omit<Task, "id" | "done" | "source" | "created_at">,
   ) => {
-    setTasks((prev) => {
-      const updated = [
-        {
-          ...data,
-          id: uid(),
-          done: false,
-          source: "manual" as const,
-          createdAt: new Date().toISOString(),
-        },
-        ...prev,
-      ];
-      AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(updated)).catch(
-        console.warn,
-      );
-      return updated;
-    });
+    const task: Task = {
+      ...data,
+      id: uid(),
+      done: false,
+      source: "manual",
+      created_at: new Date().toISOString(),
+    } as Task;
+    TaskDB.insert(task);
+    setTasks((p) => [task, ...p]);
   };
 
   const toggle = (id: string) => {
-    setTasks((prev) => {
-      const updated = prev.map((t) =>
-        t.id === id ? { ...t, done: !t.done } : t,
-      );
-      AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(updated)).catch(
-        console.warn,
-      );
+    setTasks((p) => {
+      const updated = p.map((t) => (t.id === id ? { ...t, done: !t.done } : t));
+      const task = updated.find((t) => t.id === id);
+      if (task) TaskDB.update(id, task.done);
       return updated;
     });
   };
 
   const remove = (id: string) => {
-    setTasks((prev) => {
-      const updated = prev.filter((t) => t.id !== id);
-      AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(updated)).catch(
-        console.warn,
-      );
-      return updated;
-    });
+    TaskDB.delete(id);
+    setTasks((p) => p.filter((t) => t.id !== id));
   };
 
   const clearDone = () => {
@@ -816,13 +706,8 @@ export default function TasksScreen() {
           text: "Hapus",
           style: "destructive",
           onPress: () => {
-            setTasks((prev) => {
-              const updated = prev.filter((t) => !t.done);
-              AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(updated)).catch(
-                console.warn,
-              );
-              return updated;
-            });
+            TaskDB.deleteDone();
+            setTasks((p) => p.filter((t) => !t.done));
           },
         },
       ],
@@ -844,7 +729,9 @@ export default function TasksScreen() {
         if (!b.deadline) return -1;
         return a.deadline.localeCompare(b.deadline);
       }
-      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+      return (
+        new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+      );
     });
 
   const doneTasks = tasks.filter((t) => t.done).length;
@@ -856,12 +743,12 @@ export default function TasksScreen() {
         : "Deadline";
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: T.bgPage }}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: T.bg1 }}>
       <View
         style={{
-          backgroundColor: T.bg,
+          backgroundColor: T.bg0,
           borderBottomWidth: 1,
-          borderBottomColor: T.border,
+          borderBottomColor: T.border1,
           paddingHorizontal: 16,
           paddingTop: 14,
           paddingBottom: 14,
@@ -873,7 +760,7 @@ export default function TasksScreen() {
               width: 42,
               height: 42,
               borderRadius: T.r10,
-              backgroundColor: T.brandLight,
+              backgroundColor: T.brandSubtle,
               borderWidth: 1,
               borderColor: T.brandBorder,
               alignItems: "center",
@@ -936,9 +823,6 @@ export default function TasksScreen() {
         >
           <View style={{ flexDirection: "row", gap: 5 }}>
             {(["all", "active", "done"] as FilterType[]).map((f) => {
-              const label = { all: "Semua", active: "Aktif", done: "Selesai" }[
-                f
-              ];
               const active = filter === f;
               return (
                 <TouchableOpacity
@@ -949,9 +833,9 @@ export default function TasksScreen() {
                     paddingHorizontal: 11,
                     paddingVertical: 6,
                     borderRadius: T.r20,
-                    backgroundColor: active ? T.brand : T.bg,
+                    backgroundColor: active ? T.brand : T.bg0,
                     borderWidth: 1,
-                    borderColor: active ? T.brand : T.border,
+                    borderColor: active ? T.brand : T.border1,
                   }}
                 >
                   <Text
@@ -961,13 +845,12 @@ export default function TasksScreen() {
                       fontWeight: active ? "700" : "500",
                     }}
                   >
-                    {label}
+                    {{ all: "Semua", active: "Aktif", done: "Selesai" }[f]}
                   </Text>
                 </TouchableOpacity>
               );
             })}
           </View>
-
           <TouchableOpacity
             onPress={() =>
               setSortBy((p) =>
@@ -983,9 +866,9 @@ export default function TasksScreen() {
               flexDirection: "row",
               alignItems: "center",
               gap: 4,
-              backgroundColor: T.bg,
+              backgroundColor: T.bg0,
               borderWidth: 1,
-              borderColor: T.border,
+              borderColor: T.border1,
               paddingHorizontal: 10,
               paddingVertical: 6,
               borderRadius: T.r8,
@@ -1006,7 +889,7 @@ export default function TasksScreen() {
               flexDirection: "row",
               alignItems: "center",
               gap: 7,
-              backgroundColor: T.dangerLight,
+              backgroundColor: T.dangerSubtle,
               borderWidth: 1,
               borderColor: T.dangerBorder,
               borderRadius: T.r8,
@@ -1036,15 +919,15 @@ export default function TasksScreen() {
                 width: 56,
                 height: 56,
                 borderRadius: 16,
-                backgroundColor: T.bgSubtle,
+                backgroundColor: T.bg2,
                 borderWidth: 1,
-                borderColor: T.border,
+                borderColor: T.border1,
                 alignItems: "center",
                 justifyContent: "center",
                 marginBottom: 4,
               }}
             >
-              <BookMarked size={24} color={T.text4} strokeWidth={1.5} />
+              <BookMarked size={24} color={T.text3} strokeWidth={1.5} />
             </View>
             <Text style={{ fontSize: 15, fontWeight: "700", color: T.text1 }}>
               {filter === "done"

@@ -6,8 +6,11 @@ export default {
     slug: "ai-assistant",
     scheme: "aiassistant",
 
+    plugins: ["expo-sqlite"],
+
     extra: {
       groqKey: process.env.GROQ_API_KEY,
+      openclawToken: process.env.OPENCLAW_TOKEN,
     },
   },
 };

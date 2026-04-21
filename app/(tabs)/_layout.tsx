@@ -1,26 +1,16 @@
 import { Tabs } from "expo-router";
 import { BookMarked, MessageSquare, NotebookPen } from "lucide-react-native";
 import { Platform, Text, View } from "react-native";
-
-const T = {
-  bg: "#FFFFFF",
-  brand: "#2563EB",
-  brandLight: "#EFF4FF",
-  brandBorder: "#BFCFEE",
-  border: "#E4E2DC",
-  text3: "#9B9890",
-};
+import { T } from "../../constants/theme";
 
 function TabIcon({
   Icon,
   focused,
   label,
-  badge,
 }: {
   Icon: any;
   focused: boolean;
   label: string;
-  badge?: number;
 }) {
   return (
     <View
@@ -46,7 +36,7 @@ function TabIcon({
             style={{
               position: "absolute",
               inset: 0,
-              backgroundColor: T.brandLight,
+              backgroundColor: T.brandSubtle,
               borderRadius: 8,
               borderWidth: 1,
               borderColor: T.brandBorder,
@@ -58,28 +48,7 @@ function TabIcon({
           color={focused ? T.brand : T.text3}
           strokeWidth={focused ? 2.5 : 1.8}
         />
-        {badge != null && badge > 0 && (
-          <View
-            style={{
-              position: "absolute",
-              top: 1,
-              right: 1,
-              minWidth: 14,
-              height: 14,
-              borderRadius: 7,
-              backgroundColor: T.brand,
-              alignItems: "center",
-              justifyContent: "center",
-              paddingHorizontal: 3,
-            }}
-          >
-            <Text style={{ fontSize: 8, color: "#FFFFFF", fontWeight: "800" }}>
-              {badge > 99 ? "99+" : badge}
-            </Text>
-          </View>
-        )}
       </View>
-
       <Text
         numberOfLines={1}
         style={{
@@ -101,22 +70,20 @@ export default function TabLayout() {
       screenOptions={{
         headerShown: false,
         tabBarStyle: {
-          backgroundColor: T.bg,
+          backgroundColor: T.bg0,
           borderTopWidth: 1,
-          borderTopColor: T.border,
+          borderTopColor: T.border1,
           height: Platform.OS === "ios" ? 84 : 64,
           paddingBottom: Platform.OS === "ios" ? 24 : 8,
           paddingTop: 0,
           elevation: 0,
-          shadowColor: "#000",
+          shadowColor: "#2C2A29",
           shadowOffset: { width: 0, height: -1 },
-          shadowOpacity: 0.04,
+          shadowOpacity: 0.06,
           shadowRadius: 4,
         },
         tabBarShowLabel: false,
-        tabBarItemStyle: {
-          height: Platform.OS === "ios" ? 60 : 56,
-        },
+        tabBarItemStyle: { height: Platform.OS === "ios" ? 60 : 56 },
       }}
     >
       <Tabs.Screen
